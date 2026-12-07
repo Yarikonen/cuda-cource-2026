@@ -12,6 +12,9 @@ build/
 develop-eggs/
 dist/
 downloads/
+!/docs/site/lectures/06-debug-profile/downloads/
+/docs/site/lectures/06-debug-profile/downloads/*
+!/docs/site/lectures/06-debug-profile/downloads/*.zip
 eggs/
 .eggs/
 lib/
@@ -76,6 +79,10 @@ instance/
 !/docs/STUDENT_TEMPLATE.md
 !/docs/SUBMISSIONS.md
 !/docs/SUBMISSION_CONTRACT.md
+
+# Local working files
+/reference/
+/tools/
 
 # PyBuilder
 .pybuilder/

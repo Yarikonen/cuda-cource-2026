@@ -8,17 +8,18 @@
 
 - [Как сделать форк, вести ветки лабораторных и открыть PR](docs/SUBMISSIONS.md).
 - [Как разложить файлы и что добавить в Git](docs/FOLDER_STRUCTURE.md).
-- [Как собрать, запустить и отформатировать программу](docs/SUBMISSION_CONTRACT.md).
-- [Как оформить README](docs/STUDENT_TEMPLATE.md) и [как проверить Lab 1](works/lab1.md#пример-для-самопроверки) и [Lab 2](works/lab2.md#пример-для-самопроверки).
+- [Как собрать и запустить программу](docs/SUBMISSION_CONTRACT.md).
+- [Как отформатировать код перед сдачей](docs/SUBMISSION_CONTRACT.md#локальная-проверка-перед-сдачей).
+- [Как оформить README](docs/STUDENT_TEMPLATE.md).
 
-В PR появится результат проверки оформления, а для Lab 1–2 — и проверки корректности. Подробности и замечания откройте через **Details**.
+В PR появятся результаты проверок оформления и корректности. Подробности и замечания откройте через **Details**.
 
 ## Ресурсы курса
 
 ### 📚 Лекции
 
 - [Примеры к лекциям на сайте курса](https://comiam.github.io/cuda-cource-2026/lectures/) — схемы, исходники и команды запуска.
-- [Презентации лекций на Google Диске](https://drive.google.com/drive/folders/1nD6wztlwnD9DzYuP7p8BT7sEf7VrR1WM?usp=drive_link).
+- Презентации лекций собраны [в папке курса на Google Диске](https://drive.google.com/drive/folders/1nD6wztlwnD9DzYuP7p8BT7sEf7VrR1WM?usp=drive_link).
 
 ### 📊 Успеваемость
 
