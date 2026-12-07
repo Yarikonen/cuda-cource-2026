@@ -66,7 +66,11 @@ def check(exe, work):
             file.write(f"{m} {k} {n}\n")
             np.savetxt(file, a, fmt="%.9g")
             np.savetxt(file, b, fmt="%.9g")
-        cases = [("--mode", "naive"), ("--mode", "cublas"), ("--mode", "tiled", "--tile-size", "16")]
+        cases = [
+            ("--mode", "naive"),
+            ("--mode", "cublas"),
+            ("--mode", "tiled", "--tile-size", "16"),
+        ]
         if (m, k, n) == (127, 65, 257):
             cases.extend(
                 (
@@ -83,7 +87,8 @@ def check(exe, work):
             actual = np.loadtxt(output, skiprows=1, dtype=np.float32).reshape(m, n)
             assert np.all(np.isfinite(actual)), (m, k, n, case)
             np.testing.assert_array_less(
-                np.abs(actual.astype(np.float64) - reference), bound,
+                np.abs(actual.astype(np.float64) - reference),
+                bound,
                 err_msg=f"{m=} {k=} {n=} {case}",
             )
             max_ratio = max(max_ratio, float(np.max(np.abs(actual - reference) / (bound + 1e-30))))
@@ -136,9 +141,7 @@ def make_benchmark_input(path, m, k, n):
     with path.open("w", encoding="ascii") as file:
         file.write(f"{m} {k} {n}\n")
         for pool, count in ((pool_a, m), (pool_b, k)):
-            lines = [
-                " ".join(f"{v:.9g}" for v in row) + "\n" for row in pool
-            ]
+            lines = [" ".join(f"{v:.9g}" for v in row) + "\n" for row in pool]
             full, tail = divmod(count, len(lines))
             for _ in range(full):
                 file.writelines(lines)
