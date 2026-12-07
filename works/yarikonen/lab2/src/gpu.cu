@@ -131,9 +131,9 @@ Output compute(const Input &input, Mode mode, unsigned tile, unsigned repeat) {
             naive<<<grid, block>>>(dA.data, dB.data, dC.data, input.m, input.k, input.n);
         } else {
             const dim3 block(tile, tile);
-            const dim3 grid(static_cast<unsigned>((input.n + tile - 1) / tile),
-                            static_cast<unsigned>((input.m + tile - 1) / tile));
-            const auto smem = 2 * tile * tile * sizeof(float);
+            const dim3 grid(static_cast<unsigned>((input.n + 4 * tile - 1) / (4 * tile)),
+                            static_cast<unsigned>((input.m + 4 * tile - 1) / (4 * tile)));
+            const auto smem = 8 * tile * tile * sizeof(float);
             tiled<<<grid, block, smem>>>(dA.data, dB.data, dC.data, input.m, input.k, input.n,
                                          tile);
         }
