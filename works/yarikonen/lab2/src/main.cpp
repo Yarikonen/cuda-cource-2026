@@ -25,44 +25,55 @@ struct Options {
     unsigned repeat = 0;
 };
 
-bool read_positive(std::string_view arg, unsigned &value) {
+bool ReadPositive(std::string_view arg, unsigned &value) {
     const auto end = arg.data() + arg.size();
     const auto result = std::from_chars(arg.data(), end, value);
     return result.ec == std::errc{} && result.ptr == end && value > 0;
 }
 
-bool parse_options(int argc, char **argv, Options &options) {
+bool ParseMode(std::string_view value, Mode &mode) {
+    if (value == "naive") {
+        mode = Mode::naive;
+    } else if (value == "tiled") {
+        mode = Mode::tiled;
+    } else if (value == "cublas") {
+        mode = Mode::cublas;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+bool SetOption(std::string_view key, std::string_view value, Options &options) {
+    if (key == "--input") {
+        options.input = value;
+    } else if (key == "--output") {
+        options.output = value;
+    } else if (key == "--mode") {
+        return ParseMode(value, options.mode);
+    } else if (key == "--tile-size") {
+        return ReadPositive(value, options.tile) && options.tile <= 32;
+    } else if (key == "--repeat") {
+        return ReadPositive(value, options.repeat);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+bool ParseOptions(int argc, char **argv, Options &options) {
     if (argc % 2 == 0) {
         return false;
     }
     for (int i = 1; i < argc; i += 2) {
-        const std::string_view key = argv[i];
-        const std::string_view value = argv[i + 1];
-        if (key == "--input") {
-            options.input = value;
-        } else if (key == "--output") {
-            options.output = value;
-        } else if (key == "--mode" &&
-                   (value == "naive" || value == "tiled" || value == "cublas")) {
-            options.mode = value == "naive"  ? Mode::naive
-                           : value == "tiled" ? Mode::tiled
-                                              : Mode::cublas;
-        } else if (key == "--tile-size") {
-            if (!read_positive(value, options.tile) || options.tile > 32) {
-                return false;
-            }
-        } else if (key == "--repeat") {
-            if (!read_positive(value, options.repeat)) {
-                return false;
-            }
-        } else {
+        if (!SetOption(argv[i], argv[i + 1], options)) {
             return false;
         }
     }
     return !options.input.empty() && !options.output.empty();
 }
 
-bool read_float(std::istream &file, std::string &token, float &value) {
+bool ReadFloat(std::istream &file, std::string &token, float &value) {
     if (!(file >> token)) {
         return false;
     }
@@ -71,7 +82,7 @@ bool read_float(std::istream &file, std::string &token, float &value) {
     return end == token.c_str() + token.size() && std::isfinite(value);
 }
 
-bool read_dimension(std::istream &file, std::string &token, std::size_t &value) {
+bool ReadDimension(std::istream &file, std::string &token, std::size_t &value) {
     if (!(file >> token)) {
         return false;
     }
@@ -86,35 +97,35 @@ bool read_dimension(std::istream &file, std::string &token, std::size_t &value) 
     return result.ec == std::errc{} && result.ptr == end && value <= max_dimension;
 }
 
-bool read_matrix(std::istream &file, std::string &token, std::size_t count,
-                 std::vector<float> &matrix) {
+bool ReadMatrix(std::istream &file, std::string &token, std::size_t count,
+                std::vector<float> &matrix) {
     matrix.reserve(count);
     float value = 0;
-    for (std::size_t i = 0; i < count && read_float(file, token, value); ++i) {
+    for (std::size_t i = 0; i < count && ReadFloat(file, token, value); ++i) {
         matrix.push_back(value);
     }
     return matrix.size() == count;
 }
 
-bool read_input(const std::string &path, Input &input) {
+bool ReadInput(const std::string &path, Input &input) {
     std::ifstream file(path);
     file.imbue(std::locale::classic());
     std::string token;
-    if (!read_dimension(file, token, input.m) || !read_dimension(file, token, input.k) ||
-        !read_dimension(file, token, input.n)) {
+    if (!ReadDimension(file, token, input.m) || !ReadDimension(file, token, input.k) ||
+        !ReadDimension(file, token, input.n)) {
         return false;
     }
-    const auto countA = static_cast<unsigned long long>(input.m) * input.k;
-    const auto countB = static_cast<unsigned long long>(input.k) * input.n;
-    if (countA > max_elements || countB > max_elements) {
+    const auto count_a = static_cast<unsigned long long>(input.m) * input.k;
+    const auto count_b = static_cast<unsigned long long>(input.k) * input.n;
+    if (count_a > max_elements || count_b > max_elements) {
         return false;
     }
-    return read_matrix(file, token, static_cast<std::size_t>(countA), input.hA) &&
-           read_matrix(file, token, static_cast<std::size_t>(countB), input.hB) &&
+    return ReadMatrix(file, token, static_cast<std::size_t>(count_a), input.h_a) &&
+           ReadMatrix(file, token, static_cast<std::size_t>(count_b), input.h_b) &&
            !file.bad() && (file >> std::ws).eof();
 }
 
-bool write_output(const std::string &path, std::size_t m, std::size_t n, const Output &out) {
+bool WriteOutput(const std::string &path, std::size_t m, std::size_t n, const Output &out) {
     std::ofstream file(path, std::ios::binary);
     file.imbue(std::locale::classic());
     file << m << ' ' << n << '\n';
@@ -128,9 +139,7 @@ bool write_output(const std::string &path, std::size_t m, std::size_t n, const O
     return bool(file);
 }
 
-} // namespace
-
-int main(int argc, char **argv) {
+int Run(int argc, char **argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--help") {
         std::cout << "Usage: submission --input PATH --output PATH [--mode MODE] "
                      "[--tile-size N] [--repeat N]\n"
@@ -146,17 +155,17 @@ int main(int argc, char **argv) {
     }
     try {
         Options options;
-        if (!parse_options(argc, argv, options)) {
+        if (!ParseOptions(argc, argv, options)) {
             std::cerr << "Invalid arguments\n";
             return 2;
         }
         Input input;
-        if (!read_input(options.input, input)) {
+        if (!ReadInput(options.input, input)) {
             std::cerr << "Invalid input: " << options.input << '\n';
             return 2;
         }
-        const auto out = compute(input, options.mode, options.tile, options.repeat);
-        if (!write_output(options.output, input.m, input.n, out)) {
+        const auto out = Compute(input, options.mode, options.tile, options.repeat);
+        if (!WriteOutput(options.output, input.m, input.n, out)) {
             std::cerr << "Cannot write output: " << options.output << '\n';
             return 1;
         }
@@ -164,4 +173,11 @@ int main(int argc, char **argv) {
         std::cerr << error.what() << '\n';
         return 1;
     }
+    return 0;
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    return Run(argc, argv);
 }

@@ -17,13 +17,13 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-void cuda_check(cudaError_t result, const char *operation) {
+void CudaCheck(cudaError_t result, const char *operation) {
     if (result != cudaSuccess) {
         throw std::runtime_error(std::string(operation) + ": " + cudaGetErrorString(result));
     }
 }
 
-void cublas_check(cublasStatus_t status, const char *operation) {
+void CublasCheck(cublasStatus_t status, const char *operation) {
     if (status != CUBLAS_STATUS_SUCCESS) {
         throw std::runtime_error(std::string(operation) + ": " + cublasGetStatusString(status));
     }
@@ -40,7 +40,7 @@ struct DeviceMemory {
 
 struct CublasHandle {
     cublasHandle_t handle = nullptr;
-    CublasHandle() { cublas_check(cublasCreate(&handle), "create cuBLAS handle"); }
+    CublasHandle() { CublasCheck(cublasCreate(&handle), "create cuBLAS handle"); }
     ~CublasHandle() {
         if (handle) {
             cublasDestroy(handle);
@@ -58,28 +58,59 @@ struct KernelEvents {
         }
     }
 
-    void create() {
+    void Create() {
         for (auto &mark : marks) {
-            cuda_check(cudaEventCreate(&mark), "cudaEventCreate");
+            CudaCheck(cudaEventCreate(&mark), "cudaEventCreate");
         }
     }
 
-    void record(unsigned i) const { cuda_check(cudaEventRecord(marks[i]), "cudaEventRecord"); }
+    void Record(unsigned i) const { CudaCheck(cudaEventRecord(marks[i]), "cudaEventRecord"); }
 
-    float duration() const {
+    float Duration() const {
         float value = 0;
-        cuda_check(cudaEventElapsedTime(&value, marks[0], marks[1]), "cudaEventElapsedTime");
+        CudaCheck(cudaEventElapsedTime(&value, marks[0], marks[1]), "cudaEventElapsedTime");
         return value;
     }
 };
 
-double ms(Clock::duration duration) {
+double Ms(Clock::duration duration) {
     return std::chrono::duration<double, std::milli>(duration).count();
+}
+
+void AllocateDevice(const Input &input, DeviceMemory &a, DeviceMemory &b, DeviceMemory &c) {
+    CudaCheck(cudaMalloc(&a.data, input.m * input.k * sizeof(float)), "allocate a");
+    CudaCheck(cudaMalloc(&b.data, input.k * input.n * sizeof(float)), "allocate b");
+    CudaCheck(cudaMalloc(&c.data, input.m * input.n * sizeof(float)), "allocate c");
+}
+
+void LaunchKernel(Mode mode, const Input &input, unsigned tile, const float *a, const float *b,
+                  float *c, cublasHandle_t blas) {
+    if (mode == Mode::cublas) {
+        const float alpha = 1.0f;
+        const float beta = 0.0f;
+        CublasCheck(cublasSgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, static_cast<int>(input.n),
+                                static_cast<int>(input.m), static_cast<int>(input.k), &alpha, b,
+                                static_cast<int>(input.n), a, static_cast<int>(input.k), &beta,
+                                c, static_cast<int>(input.n)),
+                    "cuBLAS gemm");
+    } else if (mode == Mode::naive) {
+        const dim3 block(16, 16);
+        const dim3 grid(static_cast<unsigned>((input.n + block.x - 1) / block.x),
+                        static_cast<unsigned>((input.m + block.y - 1) / block.y));
+        Naive<<<grid, block>>>(a, b, c, input.m, input.k, input.n);
+    } else {
+        const dim3 block(tile, tile);
+        const dim3 grid(static_cast<unsigned>((input.n + 2 * tile - 1) / (2 * tile)),
+                        static_cast<unsigned>((input.m + 2 * tile - 1) / (2 * tile)));
+        const auto smem = 4 * tile * tile * sizeof(float);
+        Tiled<<<grid, block, smem>>>(a, b, c, input.m, input.k, input.n, tile);
+    }
+    CudaCheck(cudaGetLastError(), "launch kernel");
 }
 
 } // namespace
 
-Output compute(const Input &input, Mode mode, unsigned tile, unsigned repeat) {
+Output Compute(const Input &input, Mode mode, unsigned tile, unsigned repeat) {
     Output out(input.m * input.n, 0.0f);
     if (input.m == 0 || input.n == 0 || input.k == 0) {
         return out;
@@ -90,20 +121,20 @@ Output compute(const Input &input, Mode mode, unsigned tile, unsigned repeat) {
         throw std::runtime_error("cuBLAS mode requires dimensions within int range");
     }
 
-    const auto bytesA = input.m * input.k * sizeof(float);
-    const auto bytesB = input.k * input.n * sizeof(float);
-    const auto bytesC = input.m * input.n * sizeof(float);
+    const auto bytes_a = input.m * input.k * sizeof(float);
+    const auto bytes_b = input.k * input.n * sizeof(float);
+    const auto bytes_c = input.m * input.n * sizeof(float);
     const double flops = 2.0 * static_cast<double>(input.m) * input.k * input.n;
 
-    DeviceMemory dA, dB, dC;
+    DeviceMemory d_a;
+    DeviceMemory d_b;
+    DeviceMemory d_c;
     if (repeat) {
-        cuda_check(cudaFree(nullptr), "initialize CUDA");
+        CudaCheck(cudaFree(nullptr), "initialize CUDA");
     }
     const auto allocation_start = Clock::now();
-    cuda_check(cudaMalloc(&dA.data, bytesA), "allocate a");
-    cuda_check(cudaMalloc(&dB.data, bytesB), "allocate b");
-    cuda_check(cudaMalloc(&dC.data, bytesC), "allocate c");
-    const double allocation = ms(Clock::now() - allocation_start);
+    AllocateDevice(input, d_a, d_b, d_c);
+    const double allocation = Ms(Clock::now() - allocation_start);
 
     std::optional<CublasHandle> blas;
     if (mode == Mode::cublas) {
@@ -111,63 +142,39 @@ Output compute(const Input &input, Mode mode, unsigned tile, unsigned repeat) {
     }
     KernelEvents events;
     if (repeat) {
-        events.create();
+        events.Create();
     }
-    auto run_kernel = [&]() {
-        if (mode == Mode::cublas) {
-            const float alpha = 1.0f;
-            const float beta = 0.0f;
-            cublas_check(cublasSgemm(blas->handle, CUBLAS_OP_N, CUBLAS_OP_N,
-                                     static_cast<int>(input.n), static_cast<int>(input.m),
-                                     static_cast<int>(input.k), &alpha, dB.data,
-                                     static_cast<int>(input.n), dA.data,
-                                     static_cast<int>(input.k), &beta, dC.data,
-                                     static_cast<int>(input.n)),
-                         "cuBLAS gemm");
-        } else if (mode == Mode::naive) {
-            const dim3 block(16, 16);
-            const dim3 grid(static_cast<unsigned>((input.n + block.x - 1) / block.x),
-                            static_cast<unsigned>((input.m + block.y - 1) / block.y));
-            naive<<<grid, block>>>(dA.data, dB.data, dC.data, input.m, input.k, input.n);
-        } else {
-            const dim3 block(tile, tile);
-            const dim3 grid(static_cast<unsigned>((input.n + 2 * tile - 1) / (2 * tile)),
-                            static_cast<unsigned>((input.m + 2 * tile - 1) / (2 * tile)));
-            const auto smem = 4 * tile * tile * sizeof(float);
-            tiled<<<grid, block, smem>>>(dA.data, dB.data, dC.data, input.m, input.k, input.n,
-                                         tile);
-        }
-        cuda_check(cudaGetLastError(), "launch kernel");
+    auto CopyH2D = [&]() {
+        CudaCheck(cudaMemcpy(d_a.data, input.h_a.data(), bytes_a, cudaMemcpyHostToDevice), "H2D a");
+        CudaCheck(cudaMemcpy(d_b.data, input.h_b.data(), bytes_b, cudaMemcpyHostToDevice), "H2D b");
+        CudaCheck(cudaStreamSynchronize(nullptr), "complete H2D");
+    };
+    auto Cycle = [&]() {
+        CopyH2D();
+        LaunchKernel(mode, input, tile, d_a.data, d_b.data, d_c.data,
+                     blas ? blas->handle : nullptr);
+        CudaCheck(cudaStreamSynchronize(nullptr), "complete kernel");
+        CudaCheck(cudaMemcpy(out.data(), d_c.data, bytes_c, cudaMemcpyDeviceToHost), "D2H c");
     };
 
-    auto cycle = [&]() {
-        cuda_check(cudaMemcpy(dA.data, input.hA.data(), bytesA, cudaMemcpyHostToDevice), "H2D a");
-        cuda_check(cudaMemcpy(dB.data, input.hB.data(), bytesB, cudaMemcpyHostToDevice), "H2D b");
-        cuda_check(cudaStreamSynchronize(nullptr), "complete H2D");
-        run_kernel();
-        cuda_check(cudaStreamSynchronize(nullptr), "complete kernel");
-        cuda_check(cudaMemcpy(out.data(), dC.data, bytesC, cudaMemcpyDeviceToHost), "D2H c");
-    };
-
-    cycle();
+    Cycle();
     if (repeat) {
         const auto h2d_start = Clock::now();
-        cuda_check(cudaMemcpy(dA.data, input.hA.data(), bytesA, cudaMemcpyHostToDevice), "H2D a");
-        cuda_check(cudaMemcpy(dB.data, input.hB.data(), bytesB, cudaMemcpyHostToDevice), "H2D b");
-        cuda_check(cudaStreamSynchronize(nullptr), "complete H2D");
-        const double h2d_ms = ms(Clock::now() - h2d_start);
+        CopyH2D();
+        const double h2d_ms = Ms(Clock::now() - h2d_start);
 
-        events.record(0);
+        events.Record(0);
         for (unsigned i = 0; i < repeat; ++i) {
-            run_kernel();
+            LaunchKernel(mode, input, tile, d_a.data, d_b.data, d_c.data,
+                         blas ? blas->handle : nullptr);
         }
-        events.record(1);
-        cuda_check(cudaStreamSynchronize(nullptr), "complete kernels");
-        const double kernel_ms = events.duration() / repeat;
+        events.Record(1);
+        CudaCheck(cudaStreamSynchronize(nullptr), "complete kernels");
+        const double kernel_ms = events.Duration() / repeat;
 
         const auto d2h_start = Clock::now();
-        cuda_check(cudaMemcpy(out.data(), dC.data, bytesC, cudaMemcpyDeviceToHost), "D2H c");
-        const double d2h_ms = ms(Clock::now() - d2h_start);
+        CudaCheck(cudaMemcpy(out.data(), d_c.data, bytes_c, cudaMemcpyDeviceToHost), "D2H c");
+        const double d2h_ms = Ms(Clock::now() - d2h_start);
 
         const double gflops = kernel_ms > 0 ? flops / (kernel_ms * 1e6) : 0;
         std::cout << std::fixed << std::setprecision(6)

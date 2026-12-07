@@ -6,14 +6,18 @@
 
 namespace {
 
-void check(cudaError_t status) {
+void Check(cudaError_t status) {
     if (status != cudaSuccess) {
         std::fprintf(stderr, "%s\n", cudaGetErrorString(status));
         std::exit(EXIT_FAILURE);
     }
 }
 
-__global__ void sum_tile(const float *input, float *output, unsigned stride, bool columns) {
+// Микро-тест bank conflicts на тайле 32x32: каждый блок грузит свой тайл, затем
+// поток lane суммирует либо столбец lane (подряд идущие адреса), либо строку
+// lane (шаг stride). stride=32 кладёт все 32 lane варпа в один банк, stride=33
+// разводит банки ценой паддинга тайла до 33 float.
+__global__ void SumTile(const float *input, float *output, unsigned stride, bool columns) {
     __shared__ float tile[32][33];
     float *flat = &tile[0][0];
     const unsigned lane = threadIdx.x;
@@ -43,7 +47,7 @@ struct Config {
     bool columns;
 };
 
-float expected(const std::vector<float> &input, unsigned tile, unsigned lane, bool columns) {
+float Expected(const std::vector<float> &input, unsigned tile, unsigned lane, bool columns) {
     float sum = 0.0f;
     for (unsigned r = 0; r < 32u; ++r) {
         sum += columns ? input[tile * 1024u + r * 32u + lane]
@@ -69,14 +73,14 @@ int main() {
     const auto out_bytes = output.size() * sizeof(float);
     float *d_input = nullptr;
     float *d_output = nullptr;
-    check(cudaMalloc(&d_input, in_bytes));
-    check(cudaMalloc(&d_output, out_bytes));
-    check(cudaMemcpy(d_input, input.data(), in_bytes, cudaMemcpyHostToDevice));
+    Check(cudaMalloc(&d_input, in_bytes));
+    Check(cudaMalloc(&d_output, out_bytes));
+    Check(cudaMemcpy(d_input, input.data(), in_bytes, cudaMemcpyHostToDevice));
 
     cudaEvent_t start = nullptr;
     cudaEvent_t stop = nullptr;
-    check(cudaEventCreate(&start));
-    check(cudaEventCreate(&stop));
+    Check(cudaEventCreate(&start));
+    Check(cudaEventCreate(&stop));
 
     const Config configs[] = {
         {"stride=32 columns", 32, true},
@@ -85,28 +89,28 @@ int main() {
         {"stride=33 rows", 33, false},
     };
     for (const auto &config : configs) {
-        sum_tile<<<tiles, lanes>>>(d_input, d_output, config.stride, config.columns);
+        SumTile<<<tiles, lanes>>>(d_input, d_output, config.stride, config.columns);
     }
-    check(cudaGetLastError());
+    Check(cudaGetLastError());
 
     bool all_correct = true;
     for (const auto &config : configs) {
-        check(cudaMemset(d_output, 0xff, out_bytes));
-        check(cudaEventRecord(start));
+        Check(cudaMemset(d_output, 0xff, out_bytes));
+        Check(cudaEventRecord(start));
         for (int i = 0; i < launches; ++i) {
-            sum_tile<<<tiles, lanes>>>(d_input, d_output, config.stride, config.columns);
+            SumTile<<<tiles, lanes>>>(d_input, d_output, config.stride, config.columns);
         }
-        check(cudaGetLastError());
-        check(cudaEventRecord(stop));
-        check(cudaEventSynchronize(stop));
+        Check(cudaGetLastError());
+        Check(cudaEventRecord(stop));
+        Check(cudaEventSynchronize(stop));
         float ms = 0;
-        check(cudaEventElapsedTime(&ms, start, stop));
+        Check(cudaEventElapsedTime(&ms, start, stop));
 
-        check(cudaMemcpy(output.data(), d_output, out_bytes, cudaMemcpyDeviceToHost));
+        Check(cudaMemcpy(output.data(), d_output, out_bytes, cudaMemcpyDeviceToHost));
         bool correct = true;
         for (int tile = 0; tile < tiles && correct; ++tile) {
             for (unsigned lane = 0; lane < lanes; ++lane) {
-                if (output[tile * lanes + lane] != expected(input, tile, lane, config.columns)) {
+                if (output[tile * lanes + lane] != Expected(input, tile, lane, config.columns)) {
                     correct = false;
                     break;
                 }
@@ -117,9 +121,9 @@ int main() {
                     correct ? "PASS" : "FAIL");
     }
 
-    check(cudaEventDestroy(start));
-    check(cudaEventDestroy(stop));
-    check(cudaFree(d_output));
-    check(cudaFree(d_input));
+    Check(cudaEventDestroy(start));
+    Check(cudaEventDestroy(stop));
+    Check(cudaFree(d_output));
+    Check(cudaFree(d_input));
     return all_correct ? EXIT_SUCCESS : EXIT_FAILURE;
 }
