@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 import cv2
 import numpy as np
 
-MODES = ("global", "shared", "shared1x8")
+BENCH_MODES = ("global", "shared", "shared1x8")
 
 
 def reference(image):
@@ -65,7 +65,7 @@ def check(exe, folder, photo):
         if name == "gradient":
             assert expected[1, 1] == 40
         cv2.imwrite(str(folder / "in.png"), image)
-        for mode in MODES:
+        for mode in BENCH_MODES + ("shared1x8_strip",):
             block = (32, 8) if name in ("tile", "one_extra", "seams", "cat") else (16, 16)
             run(exe, folder, mode, block, 1)
             actual = cv2.imread(str(folder / "out.png"), cv2.IMREAD_UNCHANGED)
@@ -82,9 +82,9 @@ def bench(exe, folder, photo):
         cv2.imwrite(str(folder / "in.png"), image)
         expected = reference(image)
         for block in [(16, 16), (32, 8), (32, 16)]:
-            times = {mode: [] for mode in MODES}
-            for i in range(len(MODES)):
-                for mode in MODES[i:] + MODES[:i]:
+            times = {mode: [] for mode in BENCH_MODES}
+            for i in range(len(BENCH_MODES)):
+                for mode in BENCH_MODES[i:] + BENCH_MODES[:i]:
                     result = run(exe, folder, mode, block, 500)
                     times[mode].append(result["kernel_ms"])
                     if i == 0:

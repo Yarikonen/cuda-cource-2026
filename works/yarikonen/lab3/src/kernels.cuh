@@ -11,3 +11,7 @@ __global__ void SobelShared(const unsigned char *gray, unsigned char *edges,
 
 __global__ void SobelShared1x8(const unsigned char *gray, unsigned char *edges,
                                int width, int height);
+
+__global__ void SobelShared1x8Strip(const unsigned char *gray,
+                                    unsigned char *edges, int width,
+                                    int height);

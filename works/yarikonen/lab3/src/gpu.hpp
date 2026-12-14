@@ -1,6 +1,6 @@
 #pragma once
 
-enum class Mode { global, shared, shared1x8 };
+enum class Mode { global, shared, shared1x8, shared1x8_strip };
 
 struct Options {
   Mode mode = Mode::global;

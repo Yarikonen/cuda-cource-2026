@@ -40,6 +40,9 @@ Mode ParseMode(std::string_view value) {
   if (value == "shared1x8") {
     return Mode::shared1x8;
   }
+  if (value == "shared1x8_strip") {
+    return Mode::shared1x8_strip;
+  }
   throw std::invalid_argument("Invalid mode");
 }
 
@@ -146,7 +149,7 @@ int main(int argc, char **argv) {
   if (argc == 2 && std::string_view(argv[1]) == "--help") {
     std::cout
         << "submission --input input.png --output edges.png "
-           "[--mode global|shared|shared1x8] [--block-x "
+           "[--mode global|shared|shared1x8|shared1x8_strip] [--block-x "
            "16] [--block-y 16] "
            "[--repeat 1]\n"
            "8-bit RGB or gray PNG without alpha -> 8-bit gray PNG. Default: "
