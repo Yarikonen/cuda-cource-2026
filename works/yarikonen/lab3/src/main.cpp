@@ -72,6 +72,9 @@ Args ParseArgs(int argc, char **argv) {
       opt.block_x > 1024 / opt.block_y) {
     throw std::invalid_argument("Missing path or invalid block size");
   }
+  if (opt.mode == Mode::shared1x8 && opt.block_x < 3) {
+    throw std::invalid_argument("shared1x8 requires --block-x >= 3");
+  }
   return args;
 }
 
@@ -148,7 +151,7 @@ int main(int argc, char **argv) {
            "[--repeat 1]\n"
            "8-bit RGB or gray PNG without alpha -> 8-bit gray PNG. Default: "
            "global.\n"
-           "Mode suffix gives pixels per thread (width x height).\n"
+           "shared1x8 requires block-x >= 3 (two halo columns).\n"
            "Block dimensions: up to 1024 threads. Repeat > 1 adds one "
            "warmup.\n";
     return 0;

@@ -50,9 +50,14 @@ struct Timer {
 void Launch(const unsigned char *gray, unsigned char *edges, int width,
             int height, const Options &options) {
   dim3 block(options.block_x, options.block_y);
-  int tile_h = block.y * (options.mode == Mode::shared1x8 ? 8 : 1);
-  dim3 grid((width - 1) / block.x + 1, (height - 1) / tile_h + 1);
-  int bytes = (block.x + 2) * (tile_h + 2);
+  int tile_w = options.block_x;
+  int tile_h = options.block_y;
+  if (options.mode == Mode::shared1x8) {
+    tile_w -= 2;
+    tile_h *= kPixelsPerThread;
+  }
+  dim3 grid((width - 1) / tile_w + 1, (height - 1) / tile_h + 1);
+  int bytes = (tile_w + 2) * (tile_h + 2);
   if (options.mode == Mode::shared1x8) {
     SobelShared1x8<<<grid, block, bytes>>>(gray, edges, width, height);
   } else if (options.mode == Mode::shared) {

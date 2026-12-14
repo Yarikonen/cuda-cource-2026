@@ -53,7 +53,11 @@ def check(exe, folder, photo):
         "gradient": np.array([[20, 23, 26], [24, 27, 30], [28, 31, 34]], np.uint8),
         "rgb": rng.integers(0, 256, (37, 65, 3), dtype=np.uint8),
         "tail": rng.integers(0, 64, (131, 133), dtype=np.uint8),
+        "tile": rng.integers(0, 256, (64, 30), dtype=np.uint8),
+        "one_extra": rng.integers(0, 256, (65, 31), dtype=np.uint8),
+        "seams": rng.integers(0, 256, (130, 62), dtype=np.uint8),
         "photo": photo,
+        "cat": cv2.imread("data/cat.png"),
     }
     cases["step"][:, :16] = 0
     for name, image in cases.items():
@@ -62,7 +66,8 @@ def check(exe, folder, photo):
             assert expected[1, 1] == 40
         cv2.imwrite(str(folder / "in.png"), image)
         for mode in MODES:
-            run(exe, folder, mode, (16, 16), 1)
+            block = (32, 8) if name in ("tile", "one_extra", "seams", "cat") else (16, 16)
+            run(exe, folder, mode, block, 1)
             actual = cv2.imread(str(folder / "out.png"), cv2.IMREAD_UNCHANGED)
             assert actual.shape == expected.shape and actual.dtype == np.uint8
             diff = cv2.absdiff(actual, expected)
