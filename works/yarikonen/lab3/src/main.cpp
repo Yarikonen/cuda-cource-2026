@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-#include "../third_party/lodepng/lodepng.header"
+#include "../third_party/lodepng/system_header.h"
 #include "gpu.hpp"
 
 namespace {
