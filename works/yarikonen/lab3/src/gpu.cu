@@ -57,7 +57,7 @@ void Launch(const unsigned char *gray, unsigned char *edges, int width,
   }
   if (options.mode == Mode::shared1x8 ||
       options.mode == Mode::shared1x8_strip) {
-    tile_h *= kPixelsPerThread;
+    tile_h *= pixels_per_thread;
   }
   dim3 grid((width - 1) / tile_w + 1, (height - 1) / tile_h + 1);
   int bytes = (tile_w + 2) * (tile_h + 2);

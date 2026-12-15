@@ -1,13 +1,13 @@
-#include <png.h>
-
 #include <charconv>
 #include <chrono>
 #include <climits>
 #include <iostream>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
+#include "../third_party/lodepng/lodepng.header"
 #include "gpu.hpp"
 
 namespace {
@@ -82,24 +82,51 @@ Args ParseArgs(int argc, char **argv) {
 }
 
 struct Image {
-  png_image png{};
-  Image() { png.version = PNG_IMAGE_VERSION; }
-  ~Image() { png_image_free(&png); }
+  unsigned width = 0;
+  unsigned height = 0;
+  bool rgb = false;
 };
 
-Pixels ReadPng(const char *path, png_image &png) {
-  if (!png_image_begin_read_from_file(&png, path)) {
-    throw std::invalid_argument(png.message);
+Pixels ReadPng(const char *path, Image &image) {
+  Pixels file, pixels;
+  lodepng::State state;
+  unsigned error = lodepng::load_file(file, path);
+  if (!error) {
+    error = lodepng_inspect(&image.width, &image.height, &state, file.data(),
+                            file.size());
   }
-  if ((png.format != PNG_FORMAT_RGB && png.format != PNG_FORMAT_GRAY) ||
-      png.width > INT_MAX / png.height) {
+  if (error) {
+    throw std::invalid_argument(lodepng_error_text(error));
+  }
+  const auto &color = state.info_png.color;
+  image.rgb = color.colortype == LCT_RGB;
+  if ((!image.rgb && color.colortype != LCT_GREY) || color.bitdepth != 8 ||
+      image.width > INT_MAX / image.height) {
     throw std::invalid_argument("Expected an 8-bit RGB or grayscale PNG");
   }
-  Pixels pixels(PNG_IMAGE_SIZE(png));
-  if (!png_image_finish_read(&png, nullptr, pixels.data(), 0, nullptr)) {
-    throw std::invalid_argument(png.message);
+  state.decoder.color_convert = 0;
+  error = lodepng::decode(pixels, image.width, image.height, state, file);
+  if (error || state.info_png.color.key_defined) {
+    throw std::invalid_argument(error ? lodepng_error_text(error)
+                                      : "Transparent PNG");
   }
   return pixels;
+}
+
+void WritePng(const char *path, const Image &image, const Pixels &edges) {
+  lodepng::State state;
+  state.info_raw.colortype = LCT_GREY;
+  state.info_png.color.colortype = LCT_GREY;
+  state.encoder.auto_convert = 0;
+  Pixels file;
+  unsigned error =
+      lodepng::encode(file, edges, image.width, image.height, state);
+  if (!error) {
+    error = lodepng::save_file(file, path);
+  }
+  if (error) {
+    throw std::runtime_error(lodepng_error_text(error));
+  }
 }
 
 Pixels Grayscale(const Pixels &rgb) {
@@ -120,23 +147,17 @@ double Ms(Clock::time_point start, Clock::time_point stop) {
 void Run(const Args &args) {
   auto start = Clock::now();
   Image image;
-  auto &png = image.png;
-  Pixels pixels = ReadPng(args.input, png);
+  Pixels pixels = ReadPng(args.input, image);
   auto read = Clock::now();
-  if (png.format == PNG_FORMAT_RGB) {
+  if (image.rgb) {
     pixels = Grayscale(pixels);
   }
   auto gray = Clock::now();
   Pixels edges(pixels.size());
-  Times t =
-      RunGpu(pixels.data(), edges.data(), png.width, png.height, args.options);
+  Times t = RunGpu(pixels.data(), edges.data(), image.width, image.height,
+                   args.options);
   auto write = Clock::now();
-  png.format = PNG_FORMAT_GRAY;
-  png.flags |= PNG_IMAGE_FLAG_FAST;
-  if (!png_image_write_to_file(&png, args.output, 0, edges.data(), 0,
-                               nullptr)) {
-    throw std::runtime_error(png.message);
-  }
+  WritePng(args.output, image, edges);
   auto end = Clock::now();
   std::cout << "read_ms=" << Ms(start, read) << " gray_ms=" << Ms(read, gray)
             << " h2d_ms=" << t.h2d << " kernel_ms=" << t.kernel

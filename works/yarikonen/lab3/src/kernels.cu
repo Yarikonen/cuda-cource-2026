@@ -41,7 +41,7 @@ __device__ void LoadTile(const unsigned char *gray, unsigned char *tile,
 __device__ void LoadStrip(const unsigned char *gray, unsigned char *tile,
                           int width, int height, int x0, int y0) {
   int stride = blockDim.x + 2;
-  int rows = kPixelsPerThread * blockDim.y + 2;
+  int rows = pixels_per_thread * blockDim.y + 2;
   int tx = threadIdx.x;
   int ty = threadIdx.y;
 
@@ -64,7 +64,7 @@ __device__ void LoadStrip(const unsigned char *gray, unsigned char *tile,
 __device__ void SobelColumn(const unsigned char *top, int stride,
                             unsigned char *edges, int x, int y, int width,
                             int height) {
-  constexpr int pixels = kPixelsPerThread;
+  constexpr int pixels = pixels_per_thread;
   constexpr int rows = pixels + 2;
   int diff[rows], sum[rows];
 #pragma unroll
@@ -122,7 +122,7 @@ __global__ void SobelShared(const unsigned char *gray, unsigned char *edges,
 __global__ void SobelShared1x8(const unsigned char *gray, unsigned char *edges,
                                int width, int height) {
   extern __shared__ unsigned char tile[];
-  constexpr int pixels = kPixelsPerThread;
+  constexpr int pixels = pixels_per_thread;
   int tx = threadIdx.x;
   int ty = threadIdx.y;
   int stride = blockDim.x;
@@ -150,17 +150,17 @@ __global__ void SobelShared1x8Strip(const unsigned char *gray,
                                     int height) {
   extern __shared__ unsigned char tile[];
   int x0 = blockIdx.x * blockDim.x;
-  int y0 = blockIdx.y * blockDim.y * kPixelsPerThread;
+  int y0 = blockIdx.y * blockDim.y * pixels_per_thread;
   LoadStrip(gray, tile, width, height, x0, y0);
 
   int x = x0 + threadIdx.x;
-  int y = y0 + kPixelsPerThread * threadIdx.y;
+  int y = y0 + pixels_per_thread * threadIdx.y;
   if (x >= width || y >= height) {
     return;
   }
 
   int stride = blockDim.x + 2;
   const unsigned char *top =
-      tile + kPixelsPerThread * threadIdx.y * stride + threadIdx.x + 1;
+      tile + pixels_per_thread * threadIdx.y * stride + threadIdx.x + 1;
   SobelColumn(top, stride, edges, x, y, width, height);
 }
