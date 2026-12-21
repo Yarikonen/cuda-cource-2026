@@ -18,9 +18,9 @@ void Print(const float *d_ptr, int n) {
 }
 
 void Dump(const Parameters &p) {
-  Print(p.d_w1.data, kHiddenSize);
-  Print(p.d_b1.data, kHiddenSize);
-  Print(p.d_w2.data, kHiddenSize);
+  Print(p.d_w1.data, hidden_size);
+  Print(p.d_b1.data, hidden_size);
+  Print(p.d_w2.data, hidden_size);
   Print(p.d_b2.data, 1);
 }
 
@@ -32,7 +32,7 @@ void Copy(float *d_ptr, const std::vector<float> &h_values) {
 
 void SetWeights(Parameters &p) {
   for (float *d_ptr : {p.d_w1.data, p.d_b1.data, p.d_w2.data, p.d_b2.data}) {
-    std::vector<float> h_values(d_ptr == p.d_b2.data ? 1 : kHiddenSize);
+    std::vector<float> h_values(d_ptr == p.d_b2.data ? 1 : hidden_size);
     for (float &value : h_values) {
       std::cin >> value;
     }

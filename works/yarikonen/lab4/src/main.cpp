@@ -122,11 +122,11 @@ void Write(const std::string &path, const std::vector<float> &h_values) {
 }
 
 void Save(const std::string &path, const Parameters &p) {
-  std::vector<float> h_values(3 * kHiddenSize + 1);
+  std::vector<float> h_values(3 * hidden_size + 1);
   int offset = 0;
   for (const float *d_ptr :
        {p.d_w1.data, p.d_b1.data, p.d_w2.data, p.d_b2.data}) {
-    int count = d_ptr == p.d_b2.data ? 1 : kHiddenSize;
+    int count = d_ptr == p.d_b2.data ? 1 : hidden_size;
     CudaCheck(cudaMemcpy(h_values.data() + offset, d_ptr, count * sizeof(float),
                          cudaMemcpyDeviceToHost),
               "save weights");
@@ -140,8 +140,8 @@ void Load(const Options &o, Parameters &p) {
   std::ifstream in(path);
   std::string extra;
   for (float *d_ptr : {p.d_w1.data, p.d_b1.data, p.d_w2.data, p.d_b2.data}) {
-    int count = d_ptr == p.d_b2.data ? 1 : kHiddenSize;
-    float h_values[kHiddenSize];
+    int count = d_ptr == p.d_b2.data ? 1 : hidden_size;
+    float h_values[hidden_size];
     for (int i = 0; i < count; ++i) {
       if (!(in >> h_values[i]) || !std::isfinite(h_values[i])) {
         throw std::invalid_argument("Missing or invalid model.ckpt");

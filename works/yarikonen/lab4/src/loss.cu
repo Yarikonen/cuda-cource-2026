@@ -20,7 +20,7 @@ __device__ float WarpSum(float sum) {
 }
 
 __device__ float BlockSum(float sum) {
-  constexpr int warps = kReduceThreads / 32;
+  constexpr int warps = reduce_threads / 32;
   __shared__ float sums[warps];
   int lane = threadIdx.x % 32;
   int warp = threadIdx.x / 32;
@@ -57,7 +57,7 @@ int BlockCount(int batch) {
   if (batch <= 0) {
     throw std::invalid_argument("MSE requires a non-empty batch");
   }
-  return 1 + (batch - 1) / kReduceThreads;
+  return 1 + (batch - 1) / reduce_threads;
 }
 
 }  // namespace
@@ -66,11 +66,11 @@ void ReduceMean(const float *d_input, float *d_partial, float *d_loss,
                 int batch) {
   int blocks = BlockCount(batch);
   if (blocks == 1) {
-    Reduce<<<1, kReduceThreads>>>(d_input, d_loss, batch, batch);
+    Reduce<<<1, reduce_threads>>>(d_input, d_loss, batch, batch);
   } else {
-    Reduce<<<blocks, kReduceThreads>>>(d_input, d_partial, batch, 1);
+    Reduce<<<blocks, reduce_threads>>>(d_input, d_partial, batch, 1);
     CudaCheck(cudaGetLastError(), "Reduce partial");
-    Reduce<<<1, kReduceThreads>>>(d_partial, d_loss, blocks, batch);
+    Reduce<<<1, reduce_threads>>>(d_partial, d_loss, blocks, batch);
   }
   CudaCheck(cudaGetLastError(), "Reduce mean");
 }
@@ -79,7 +79,7 @@ void ComputeMse(const float *d_prediction, const float *d_target,
                 float *d_errors, float *d_grad_y, float *d_partial,
                 float *d_loss, int batch) {
   int blocks = BlockCount(batch);
-  MseMap<<<blocks, kReduceThreads>>>(d_prediction, d_target, d_errors, d_grad_y,
+  MseMap<<<blocks, reduce_threads>>>(d_prediction, d_target, d_errors, d_grad_y,
                                      batch);
   CudaCheck(cudaGetLastError(), "MseMap");
   ReduceMean(d_errors, d_partial, d_loss, batch);

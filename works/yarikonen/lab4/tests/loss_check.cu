@@ -32,7 +32,7 @@ void Check(int n) {
 
   DeviceMemory d_prediction(n), d_target(n), d_errors(n), d_grad_y(n),
       d_loss(1);
-  DeviceMemory d_partial((n + kReduceThreads - 1) / kReduceThreads);
+  DeviceMemory d_partial((n + reduce_threads - 1) / reduce_threads);
   int bytes = n * sizeof(float);
   CudaCheck(cudaMemcpy(d_prediction.data, h_prediction.data(), bytes,
                        cudaMemcpyHostToDevice),

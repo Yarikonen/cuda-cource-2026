@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-constexpr int kHiddenSize = 16;
+constexpr int hidden_size = 16;
 
 inline void CudaCheck(cudaError_t result, const char *operation) {
   if (result != cudaSuccess) {
@@ -27,9 +27,9 @@ struct DeviceMemory {
 };
 
 struct Parameters {
-  DeviceMemory d_w1{kHiddenSize};
-  DeviceMemory d_b1{kHiddenSize};
-  DeviceMemory d_w2{kHiddenSize};
+  DeviceMemory d_w1{hidden_size};
+  DeviceMemory d_b1{hidden_size};
+  DeviceMemory d_w2{hidden_size};
   DeviceMemory d_b2{1};
 };
 
@@ -73,9 +73,9 @@ void ForwardTanh(const TanhLayer &layer, const float *d_z, float *d_h,
 void ForwardLinear2(const Parameters &params, const float *d_h,
                     float *d_prediction, int batch);
 
-constexpr int kReduceThreads = 256;
+constexpr int reduce_threads = 256;
 
-// d_partial needs ceil(batch / kReduceThreads) floats, d_loss needs one.
+// d_partial needs ceil(batch / reduce_threads) floats, d_loss needs one.
 void ReduceMean(const float *d_input, float *d_partial, float *d_loss,
                 int batch);
 void ComputeMse(const float *d_prediction, const float *d_target,
@@ -86,14 +86,14 @@ struct Buffers {
   DeviceMemory d_z, d_h, d_prediction, d_errors, d_grad_y, d_partial, d_grad_h,
       d_grad_z;
   explicit Buffers(int n)
-      : d_z(n * kHiddenSize),
-        d_h(n * kHiddenSize),
+      : d_z(n * hidden_size),
+        d_h(n * hidden_size),
         d_prediction(n),
         d_errors(n),
         d_grad_y(n),
-        d_partial((n + kReduceThreads - 1) / kReduceThreads),
-        d_grad_h(n * kHiddenSize),
-        d_grad_z(n * kHiddenSize) {}
+        d_partial((n + reduce_threads - 1) / reduce_threads),
+        d_grad_h(n * hidden_size),
+        d_grad_z(n * hidden_size) {}
 };
 
 void Forward(const Parameters &p, const TanhLayer &layer, Buffers &buf,
