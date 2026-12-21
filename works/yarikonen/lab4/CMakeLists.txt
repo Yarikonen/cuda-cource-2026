@@ -15,7 +15,7 @@ find_library(
 add_library(network STATIC src/model.cu src/loss.cu src/backward.cu)
 target_include_directories(network PUBLIC include ${CUDNN_INCLUDE_DIR})
 target_link_libraries(network PUBLIC CUDA::cudart ${CUDNN_LIBRARY})
-add_executable(submission src/main.cpp src/train.cpp)
+add_executable(submission src/main.cpp src/train.cu)
 target_compile_features(submission PRIVATE cxx_std_17)
 target_link_libraries(submission PRIVATE network)
 add_executable(loss_check EXCLUDE_FROM_ALL tests/loss_check.cu)
