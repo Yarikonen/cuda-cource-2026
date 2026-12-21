@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "model.h"
+#include "operations.h"
 
 namespace {
 

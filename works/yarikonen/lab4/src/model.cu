@@ -2,6 +2,7 @@
 #include <random>
 
 #include "model.h"
+#include "operations.h"
 
 void InitParameters(Parameters &params, unsigned seed) {
   std::mt19937 gen(seed);

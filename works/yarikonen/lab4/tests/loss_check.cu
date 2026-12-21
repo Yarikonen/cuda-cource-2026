@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "model.h"
+#include "operations.h"
 
 float ReadScalar(const float *d_values) {
   float h_result;
