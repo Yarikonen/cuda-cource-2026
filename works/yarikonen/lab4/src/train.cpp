@@ -5,6 +5,7 @@
 #include <random>
 
 #include "app.h"
+#include "model.h"
 
 namespace {
 
