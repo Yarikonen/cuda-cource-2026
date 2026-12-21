@@ -14,7 +14,7 @@ struct Dataset {
   DeviceMemory d_x, d_y;
   std::vector<int> h_order;
   std::vector<float> h_x, h_y;
-  explicit Dataset(int n) : d_x(n), d_y(n), h_order(n), h_x(n), h_y(n) {
+  Dataset(int n) : d_x(n), d_y(n), h_order(n), h_x(n), h_y(n) {
     std::iota(h_order.begin(), h_order.end(), 0);
   }
 

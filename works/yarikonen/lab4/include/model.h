@@ -19,7 +19,7 @@ inline void CudaCheck(cudaError_t result, const char *operation) {
 struct DeviceMemory {
   float *data = nullptr;
 
-  explicit DeviceMemory(std::size_t count) {
+  DeviceMemory(std::size_t count) {
     CudaCheck(cudaMalloc(&data, count * sizeof(float)), "cudaMalloc");
   }
 
@@ -70,7 +70,7 @@ constexpr int reduce_threads = 256;
 struct Buffers {
   DeviceMemory d_z, d_h, d_prediction, d_errors, d_grad_y, d_partial, d_grad_h,
       d_grad_z;
-  explicit Buffers(int n)
+  Buffers(int n)
       : d_z(n * hidden_size),
         d_h(n * hidden_size),
         d_prediction(n),
