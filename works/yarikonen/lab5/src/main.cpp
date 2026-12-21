@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <numeric>
 #include <random>
@@ -26,6 +27,8 @@ void SetOption(Options &o, const std::string &key, const std::string &value) {
     o.input = value;
   } else if (key == "--output") {
     o.output = value;
+  } else if (key == "--history") {
+    o.history = value;
   } else if (key == "--mode") {
     o.mode = value;
   } else if (key == "--batch") {
@@ -47,7 +50,9 @@ Options Parse(int argc, char **argv) {
   Options o;
   for (int i = 1; i < argc; ++i) {
     std::string key = argv[i];
-    if (key == "--cpu-input") {
+    if (key == "--no-shuffle") {
+      o.shuffle = false;
+    } else if (key == "--cpu-input") {
       o.cpu = true;
     } else {
       if (++i == argc || std::string(argv[i]).find("--") == 0) {
@@ -143,10 +148,19 @@ void Run(Net &net, const Options &o, const std::vector<Image> &data) {
   std::iota(order.begin(), order.end(), 0);
   bool train = o.mode == "train";
   std::mt19937 gen(o.seed);
+  std::filesystem::path history(o.history);
+  std::ofstream indices;
+  if (!o.history.empty()) {
+    if (!train || !std::filesystem::create_directory(history)) {
+      throw std::invalid_argument("Expected a new history directory for train");
+    }
+    indices.exceptions(std::ios::failbit | std::ios::badbit);
+    indices.open(history / "order.bin", std::ios::binary);
+  }
   int step = 0;
   for (int epoch = 0; epoch < (train ? o.epochs : 1); ++epoch) {
     auto start = std::chrono::steady_clock::now();
-    if (train) {
+    if (train && o.shuffle) {
       std::shuffle(order.begin(), order.end(), gen);
     }
     Stats stats;
@@ -158,6 +172,14 @@ void Run(Net &net, const Options &o, const std::vector<Image> &data) {
     std::cout << "epoch=" << epoch + 1 << " steps=" << step
               << " seconds=" << seconds;
     stats.Print(size);
+    if (indices.is_open()) {
+      indices.write(reinterpret_cast<const char *>(order.data()),
+                    size * sizeof(int));
+      Save((history / (std::to_string(epoch + 1) + ".ckpt")).string(), net);
+    }
+  }
+  if (indices.is_open()) {
+    indices.close();
   }
   if (train) {
     Save(o.output, net);
@@ -179,7 +201,9 @@ int main(int argc, char **argv) {
                    "model.ckpt next to input -> class 0-99 per line.\n"
                    "Records: coarse, fine, 3072 RGB bytes in planes. --batch "
                    "64 (1..256) --epochs 20 --seed 42 "
-                   "--lr 0.001 --cpu-input (normalize on CPU)\n";
+                   "--lr 0.001 --no-shuffle --history NEW_DIR (train only) "
+                   "--cpu-input "
+                   "(normalize on CPU)\n";
       return 0;
     }
     Options o = Parse(argc, argv);

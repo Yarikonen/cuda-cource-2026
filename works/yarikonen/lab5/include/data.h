@@ -4,10 +4,10 @@
 #include "network.h"
 
 struct Options {
-  std::string mode = "eval", input, output;
+  std::string mode = "eval", input, output, history;
   int epochs = 20, batch = 64, seed = 42;
   float lr = 0.001f;
-  bool cpu = false;
+  bool cpu = false, shuffle = true;
 };
 struct Image {
   unsigned char coarse, label, rgb[pixels];

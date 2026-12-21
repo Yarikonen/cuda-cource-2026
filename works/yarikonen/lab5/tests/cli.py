@@ -30,6 +30,22 @@ def check(folder):
     pred = folder / "out"
     model = folder / "model.ckpt"
     y = generate(folder)
+    history = folder / "history"
+    run(
+        "--mode",
+        "train",
+        "--input",
+        train,
+        "--output",
+        folder / "fixed.ckpt",
+        "--epochs",
+        2,
+        "--history",
+        history,
+        "--no-shuffle",
+    )
+    indices = np.fromfile(history / "order.bin", np.int32)
+    np.testing.assert_array_equal(indices, np.tile(np.arange(131), 2))
     args = ["--input", test, "--output", pred]
     run(*args, code=2)
     for bad in [b"", b"bad"]:

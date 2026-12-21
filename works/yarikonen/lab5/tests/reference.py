@@ -136,6 +136,7 @@ def images(split):
 def train():
     torch.manual_seed(42)
     torch.backends.cudnn.allow_tf32 = False
+    torch.backends.cuda.matmul.allow_tf32 = False
     w = (
         torch.from_numpy(np.fromfile("build/step.bin", np.float32, count=count))
         .cuda()
@@ -143,17 +144,39 @@ def train():
     )
     opt = torch.optim.Adam([w], lr=0.001)
     x, y = images("train_split")
-    torch.cuda.synchronize()
-    start = perf_counter()
-    for epoch in range(12):
-        for ids in torch.randperm(len(x)).split(64):
+    history = Path(sys.argv[2] if len(sys.argv) > 2 else "build/aligned")
+    order = np.fromfile(history / "order.bin", np.int32).reshape(12, len(x))
+    elapsed = 0.0
+    for epoch, indices in enumerate(order, 1):
+        assert np.array_equal(np.sort(indices), np.arange(len(x)))
+        ids_epoch = torch.from_numpy(indices).long().cuda()
+        torch.cuda.synchronize()
+        start = perf_counter()
+        for ids in ids_epoch.split(64):
             inputs = (x[ids].float() - 127.5) / 127.5
             opt.zero_grad()
-            F.cross_entropy(forward(inputs, w)[2], y[ids]).backward()
+            logits = forward(inputs, w)[2]
+            loss = F.cross_entropy(logits, y[ids])
+            loss.backward()
+            if epoch == 1 and not opt.state:
+                assert (
+                    inputs.dtype
+                    == w.dtype
+                    == logits.dtype
+                    == loss.dtype
+                    == w.grad.dtype
+                    == torch.float32
+                )
+                print(
+                    "training FP32, TF32:",
+                    torch.backends.cudnn.allow_tf32,
+                    torch.backends.cuda.matmul.allow_tf32,
+                )
             opt.step()
-    torch.cuda.synchronize()
-    print("seconds", perf_counter() - start)
-    torch.save(w.detach(), "build/reference.pt")
+        torch.cuda.synchronize()
+        elapsed += perf_counter() - start
+        torch.save(w.detach().cpu(), history / f"{epoch}.pt")
+    print("seconds", elapsed)
     with torch.no_grad():
         for split in ["train_split", "val_split", "test"]:
             x, y = images(split)

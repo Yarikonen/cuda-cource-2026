@@ -136,21 +136,48 @@ fine. В eval получаю логиты до передачи меток на 
 
 ## Результаты
 
-После 12 эпох заново загрузил веса из model.ckpt. В таблице оценки на
-фиксированных весах. В логах train метрики собираются по ходу обновлений.
+### Обучение CUDA и PyTorch на одинаковых батчах
+
+В режиме `--history` C++ сохраняет перестановку индексов каждой эпохи
+в `order.bin`. PyTorch проверяет, что каждый индекс встречается ровно раз
+за эпоху, и разбивает тот же порядок на батчи по 64 изображения. Последний
+батч содержит 8 изображений. За 12 эпох каждая модель делает 8448 шагов
+Adam с одинаковой инициализацией и независимо обновляет свои веса.
+
+В таблице приведены метрики после 12-й эпохи. Для сравнения использую
+одну и ту же эпоху у обеих моделей. Минимум на validation отмечаю отдельно.
 
 | Выборка | CUDA loss | CUDA top-1 | PyTorch loss | PyTorch top-1 |
 | --- | ---: | ---: | ---: | ---: |
-| Train, 45000 | 1,1404 | 67,67% | 1,1820 | 66,73% |
-| Validation, 5000 | 2,8948 | 35,82% | 2,7568 | 36,74% |
-| Test, 10000 | 2,8976 | 35,82% | 2,7639 | 36,06% |
+| Train, 45000 | 1,1463 | 67,63% | 1,1363 | 68,18% |
+| Validation, 5000 | 2,9164 | 35,80% | 2,8501 | 35,84% |
+| Test, 10000 | 2,9165 | 35,29% | 2,8411 | 36,20% |
 
-На официальном test сеть верно классифицировала 3582 изображения.
-Scan собрал 6418 индексов ошибок. Сумма времени эпох CUDA составила
-8,66 с, эталона PyTorch 19,23 с. У обеих реализаций одинаковая архитектура,
-начальные веса, выборки и гиперпараметры. Порядок перемешивания различается.
-PyTorch хранит байты изображений на GPU, C++ копирует каждый батч с CPU.
-Поэтому эти времена характеризуют оба цикла целиком.
+Для графиков [скрипт оценки](tests/curves.py) загружает веса обеих моделей
+после каждой эпохи и заново считает loss в PyTorch на всей выборке.
+В логах train метрики собираются по ходу обновлений. Минимальный validation
+loss у CUDA составил 2,5850 на эпохе 6, у PyTorch 2,5733 на эпохе 7.
+Далее train loss продолжал снижаться, а validation loss рос.
+
+![Обучение и валидация при общем порядке батчей](loss_aligned.png)
+
+При повторном обучении PyTorch в FP32 с явно отключённым TF32 на тех же
+батчах получил на test loss 2,8981 и top-1 35,81%. Это отдельный прогон.
+В таблице и на графике выше приведены результаты первого прогона.
+Побитовое совпадение разных запусков обучения не проверялось.
+
+На официальном test CUDA верно классифицировала 3529 изображений.
+Scan собрал 6471 индекс ошибки. Сумма времени эпох CUDA составила
+8,45 с, PyTorch 18,51 с без сохранения весов. PyTorch хранит изображения
+на GPU и получает готовые индексы до начала замера. C++ перемешивает данные
+и передаёт каждый батч с CPU. Эти замеры характеризуют разные циклы обучения.
+
+### Проверка прямого прохода на общих весах
+
+[Скрипт проверки](tests/check_metrics.py) запускает CUDA в режиме eval и
+PyTorch с одним CUDA-чекпоинтом после 12 эпох. Предсказанные классы совпали
+для всех 60000 изображений. Средние значения loss на каждой выборке совпали
+до пяти знаков после запятой. Скрипт проверяет расхождение менее 1e−5.
 
 ## Профилирование и оптимизация
 
@@ -196,7 +223,8 @@ device memory в трассе составил 25 423 428 байт (24,25 МиБ
 
 ## Выводы
 
-После 12 эпох отставание от эталона на test составило 0,24 процентного
+На общих весах классы совпали для всех 60000 изображений. После независимого
+обучения отставание CUDA от PyTorch на test составило 0,91 процентного
 пункта. Разрыв между train и validation около 32 пунктов показывает
 переобучение. В первую очередь стоит проверить аугментации. Для ускорения
 шага на этой конфигурации помогло уменьшение объёма входных передач.
@@ -237,7 +265,10 @@ Adam хранит первый и второй моменты, изначаль�
 
 ### Полный запуск
 
-Для тестов нужны NumPy и PyTorch с CUDA. Команды для Bash из каталога лабы:
+Для `--history` укажите новый каталог. В нём сохраняются веса по эпохам,
+порядок примеров и после запуска скриптов файлы loss.csv, loss.png и loss.pdf.
+
+Для тестов нужны NumPy и PyTorch с CUDA, для графиков Matplotlib. Команды для Bash из каталога лабы:
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -247,13 +278,16 @@ tar -xzf build/data.tar.gz -C build
 python tests/split.py
 ./build/check_gpu
 python tests/cli.py
-python tests/reference.py --train
 d=build/cifar-100-binary
 ./build/submission --mode train --input "$d/small_split.bin" --output build/tiny.ckpt --epochs 100
-./build/submission --mode train --input "$d/train_split.bin" --output "$d/model.ckpt" --epochs 12
+./build/submission --mode train --input "$d/train_split.bin" --output "$d/model.ckpt" --epochs 12 --history build/aligned
+python tests/reference.py --train build/aligned
+python tests/curves.py build/aligned
+python tests/plot_loss.py build/aligned
 for s in train_split val_split test; do
   ./build/submission --input "$d/$s.bin" --output "build/$s.txt"
 done
+python tests/check_metrics.py
 python tests/bench.py
 nsys profile -t cuda --cuda-memory-usage=true --sample=none --cpuctxsw=none -o build/cpu ./build/submission --mode train --input "$d/bench_split.bin" --output build/cpu.ckpt --epochs 4 --cpu-input
 nsys profile -t cuda --cuda-memory-usage=true --sample=none --cpuctxsw=none -o build/gpu ./build/submission --mode train --input "$d/bench_split.bin" --output build/gpu.ckpt --epochs 4
